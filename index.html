@@ -322,20 +322,7 @@
       body[data-view="brief"] .eventName { font-size:14px; }
     }
 
-    .technicalTrend { border:1px solid #475569; background:#111c33; border-radius:16px; padding:16px; margin:0 0 14px; overflow-wrap:anywhere; }
-    .technicalTrend[data-phase="up"] { border-left:5px solid #34d399; }
-    .technicalTrend[data-phase="down"] { border-left:5px solid #fb7185; }
-    .technicalTrend h2 { margin:5px 0 8px; font-size:21px; line-height:1.4; }
-    .technicalTrend p { margin:6px 0; font-size:14px; line-height:1.55; }
-    .technicalTrend .trendMeta { color:#cbd5e1; font-size:14px; }
-    .trendIndex { border-left:3px solid #64748b; padding:10px 12px; margin:10px 0; background:#0f172a; border-radius:8px; }
-    .trendIndex[data-phase="up"] { border-left-color:#34d399; }
-    .trendIndex[data-phase="down"] { border-left-color:#fb7185; }
-    .trendIndex summary { cursor:pointer; font-size:14px; color:#cbd5e1; padding:4px 0; }
-    .trendIndex .trendDirection { margin-top:5px; font-weight:700; font-size:16px; }
-    .trendValues { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:10px 0; }
-    .trendValues div { background:#0f172a; border:1px solid #334155; border-radius:10px; padding:10px; min-width:0; font-size:14px; line-height:1.5; }
-    @media(max-width:500px) { .technicalTrend { padding:12px; } .technicalTrend h2 { font-size:19px; } .trendValues { grid-template-columns:1fr; gap:6px; } }
+    .technicalEvent .issueText { font-size:14px; line-height:1.5; }
   </style>
 </head>
 <body data-view="detail">
@@ -349,7 +336,6 @@
   </header>
   <main>
     <div class="notice">무료 소스가 실패하면 값을 숨기지 않고 상태로 표시합니다. 불확실한 숫자는 표시하지 않고 검증 대기로 둡니다.</div>
-    <div id="technicalTrendSlot" aria-live="polite"></div>
     <div id="todayIssues"></div>
     <div id="hourlyInsightSlot"></div>
     <div class="toolbar"><button class="toolbtn" onclick="setAllGroups(true)">전체 펼치기</button><button class="toolbtn" onclick="setAllGroups(false)">전체 접기</button><button class="toolbtn" onclick="load()">새로고침</button></div>
@@ -437,7 +423,6 @@
       window.__latestMetrics = Array.isArray(data.metrics) ? data.metrics : [];
       document.getElementById('summary').innerHTML = `<span class="pill">생성 ${timeAgo(data.generatedAt)}</span><span class="pill">정상 ${data.summary.ok}</span><span class="pill">확인 ${data.summary.warn}</span><span class="pill">장종료 ${data.summary.closed}</span><span class="pill">오류 ${data.summary.error}</span>`;
       document.getElementById('mobileHero').innerHTML = `<div class="mobileHeroTitle">모바일 빠른 현황 · 카드를 누르면 상세 지표로 이동</div><div class="mobileHeroStats"><span>정상 ${data.summary.ok}</span><span>확인 ${data.summary.warn}</span><span>장종료 ${data.summary.closed}</span><span>오류 ${data.summary.error}</span></div>`;
-      renderTechnicalTrend(data.technicalTrend);
       renderTodayIssues(data, eventData);
       const groups = groupBy(data.metrics, x => x.group || 'Other');
       const orderedGroups = (data.groups || Object.keys(groups).map(key => ({ key, label:key, description:'' })));
@@ -445,38 +430,6 @@
       document.getElementById('content').innerHTML = `<section class="priorityGrid">${priorityCards(data).join('')}</section>${marketVolumePanel(data.marketVolumes, data.investorFlows)}${putCallRatioPanel(data.putCallRatio)}${weeklyCalendar(eventData)}${orderedGroups.map(g => groupSection(g, groups[g.key] || [])).join('')}${koreaSpecialIndicatorsPanel(data.koreaSpecialIndicators)}${marketIntelligencePanel(marketState)}${shortSellingPanel(data.krxShortSellingDaily)}`;
     }
 
-
-    function renderTechnicalTrend(monitor) {
-      const node=document.getElementById('technicalTrendSlot');
-      if(!node)return;
-      if(Array.isArray(monitor?.indices)){
-        const panels=monitor.indices.map(m=>{
-          if(m.status!=='ok'||!m.confirmed)return `<article class="trendIndex"><strong>${escapeHtml(m.name||'지수')}</strong><p>일봉 자료 확인 대기</p></article>`;
-          const c=m.confirmed,p=m.provisional,s=p||c,phase=['up','down'].includes(s.phase)?s.phase:'mixed';
-          const name=(m.name||'지수').replace(' 중기 전환','');
-          const stages={up_start:'새 상승 정렬 시작 · 전환 후보',down_start:'새 하락 정렬 시작 · 전환 후보',up_resume:'상승 재정렬 · 새 전환 아님',down_resume:'하락 재정렬 · 새 전환 아님',up_hold:'상승 정렬 유지',down_hold:'하락 정렬 유지',up_weakening:'상승 정렬 훼손 · 반대 전환 미확정',down_weakening:'하락 정렬 훼손 · 반대 전환 미확정',mixed:'MACD·RSI 혼조'};
-          const title=stages[s.stage]||(phase==='mixed'?'MACD·RSI 혼조':`${phase==='up'?'상승':'하락'} ${s.onset?'전환 후보':'정렬 유지'}`);
-          const f=n=>typeof n==='number'&&Number.isFinite(n)?n.toFixed(2):'—';
-          const zone=phase==='up'&&s.macd<0?(s.rsi<50?'약세권 반등 단계':'RSI는 50 위 · MACD는 아직 0 아래'):phase==='down'&&s.macd>0?'강세권 조정 단계':'';
-          const hint=s.momentumHint==='down_pressure_easing'?'하락 정렬 안에서 두 지표의 하락 압력이 약해지는 중':s.momentumHint==='up_pressure_easing'?'상승 정렬 안에서 두 지표의 상승 압력이 약해지는 중':'';
-          const clock=p?.sourceTimestamp?new Date(p.sourceTimestamp).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',hour12:false}):`${c.date} 종가`;
-          return `<article class="trendIndex" data-phase="${phase}"><strong>${escapeHtml(name)}</strong><div class="trendDirection">${escapeHtml(title)} · ${p?'장중 미확정':'일봉 마감 신호'}</div><p class="trendMeta">${escapeHtml(clock)} · 현재 정렬 ${escapeHtml(s.since)}부터${zone?`<br>${escapeHtml(zone)}`:''}${hint?`<br>${escapeHtml(hint)}`:''}</p>${p?`<p class="trendMeta">직전 마감 ${escapeHtml(c.date)} · ${c.phase==='up'?'상승':c.phase==='down'?'하락':'혼조'} 정렬. 장중 후보는 취소될 수 있습니다.</p>`:''}${m.quality==='intraday_quote_unavailable'?'<p>장중 시세 확인 필요 · 마지막 확정 일봉 참고</p>':''}<details><summary>MACD·RSI 수치 보기</summary><p>MACD ${f(s.macd)} / 신호선 ${f(s.macdSignal)}<br>RSI ${f(s.rsi)} / 9기간 신호선 ${f(s.rsiSignal)}</p></details></article>`;
-        }).join('');
-        node.innerHTML=`<section class="technicalTrend" data-phase="mixed"><strong>시장 전환 모니터 · 일봉</strong><p class="trendMeta">MACD(12,26,9) + RSI(14,9)</p>${panels}<p class="trendMeta">두 지표가 모두 신호선 위면 상승, 모두 아래면 하락 정렬입니다. 지표 정렬은 미래 추세 확정이 아닙니다.</p><details><summary style="font-size:14px;cursor:pointer">계산·갱신 기준</summary><p class="trendMeta">장중 1분 목표 재계산 · 현재 일봉은 미확정 · 마감값은 16:40 KST 이후 확인<br>MACD EMA · RSI14 Wilder · RSI 신호선 SMA9<br>60분봉 신호는 아직 포함하지 않습니다.</p></details></section>`;return;
-      }
-      if(!monitor||monitor.status!=='ok'||!monitor.confirmed){
-        node.innerHTML='<section class="technicalTrend" data-phase="mixed"><strong>코스피200 · MACD + RSI</strong><p>일봉 지표 자료 확인 대기</p><p class="trendMeta">자료가 준비되지 않으면 이전 신호를 새 전환으로 표시하지 않습니다.</p></section>';return;
-      }
-      const c=monitor.confirmed,p=monitor.provisional,s=p||c;
-      const phase=['up','down','mixed'].includes(s.phase)?s.phase:'mixed';
-      const direction=phase==='up'?'상승':phase==='down'?'하락':'혼조';
-      const title=phase==='mixed'?'MACD·RSI 방향이 아직 엇갈립니다':s.onset?`${direction} 전환 후보 · ${p?'장중 미확정':'일봉 마감 신호'}`:`${direction} 정렬 유지`;
-      const zone=phase==='up'&&s.macd<0&&s.rsi<50?'약세권 반등 단계: MACD는 0 아래, RSI는 50 아래입니다.':phase==='down'&&s.macd>0&&s.rsi>50?'강세권 조정 단계: MACD는 0 위, RSI는 50 위입니다.':'';
-      const fmt=n=>typeof n==='number'&&Number.isFinite(n)?n.toFixed(2):'—';
-      const clock=p?.sourceTimestamp?new Date(p.sourceTimestamp).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',hour12:false}):`${c.date} 종가`;
-      const confirmedLabel=c.phase==='up'?'상승 정렬':c.phase==='down'?'하락 정렬':'혼조';
-      node.innerHTML=`<section class="technicalTrend" data-phase="${phase}"><strong>코스피200 · 일봉 MACD(12,26,9) + RSI(14,9)</strong><h2>${escapeHtml(title)}</h2><p class="trendMeta">${escapeHtml(clock)} · ${p?'현재 일봉을 장중 가격으로 재계산':`이 정렬 시작 ${c.since}`}</p>${p?`<p>직전 마감: ${escapeHtml(c.date)} · ${escapeHtml(confirmedLabel)}. 장중 후보는 마감 전에 취소될 수 있습니다.</p>`:''}${zone?`<p>${escapeHtml(zone)}</p>`:''}${monitor.quality==='intraday_quote_unavailable'?'<p>장중 시세 갱신 확인 필요 · 아래는 마지막 확정 일봉 참고값입니다.</p>':''}<div class="trendValues"><div><strong>MACD / 신호선</strong><br>${fmt(s.macd)} / ${fmt(s.macdSignal)}<br>차이 ${fmt(s.macdHistogram)}</div><div><strong>RSI / 9기간 SMA</strong><br>${fmt(s.rsi)} / ${fmt(s.rsiSignal)}<br>차이 ${fmt(s.rsiGap)}</div></div><p class="trendMeta">두 지표가 모두 신호선 위면 상승, 모두 아래면 하락 정렬입니다. 지표 정렬은 미래 추세 확정이 아닙니다.</p><p class="trendMeta">장중 1분 목표 재계산 · 일봉 마감값은 16:40 KST 이후 확인 · RSI14는 Wilder 방식, 신호선은 SMA9</p></section>`;
-    }
 
     function hourlyInsightPanel(payload) {
       if (!isKoreaMarketIntelligenceWindow()) return '';
@@ -873,9 +826,10 @@
       const impact = String(e.impact || 'Watch');
       const cls = impact.toLowerCase();
       const groups = (e.relatedGroups || e.groups || []).map(g => `<span class="eventGroup">${escapeHtml(g)}</span>`).join('');
+      const technicalCls = e.type === 'technical_transition' ? ' technicalEvent' : '';
       const marketCls = ['market_move','fx_level','kospi_volatility_level','credit_spread_level','kospi_distance_overheat'].includes(e.type) ? ' market' : '';
       const issueTime = formatIssueTime(e);
-      return `<article class="issueCard${marketCls}"><div class="eventTop"><span class="issueTime">${escapeHtml(issueTime)}</span><span class="impact ${cls}">${escapeHtml(impact)}</span>${e.status ? `<span class="eventGroup">${escapeHtml(e.status)}</span>` : ''}</div><div class="issueTitle">${escapeHtml(e.title || e.name || 'Unnamed issue')}</div>${e.summary ? `<div class="issueText">${escapeHtml(e.summary)}</div>` : ''}${groups ? `<div class="issueMeta">${groups}</div>` : ''}</article>`;
+      return `<article class="issueCard${marketCls}${technicalCls}"><div class="eventTop"><span class="issueTime">${escapeHtml(issueTime)}</span><span class="impact ${cls}">${escapeHtml(impact)}</span>${e.status ? `<span class="eventGroup">${escapeHtml(e.status)}</span>` : ''}</div><div class="issueTitle">${escapeHtml(e.title || e.name || 'Unnamed issue')}</div>${e.summary ? `<div class="issueText">${escapeHtml(e.summary)}</div>` : ''}${groups ? `<div class="issueMeta">${groups}</div>` : ''}</article>`;
     }
 
     function normalizeIssueTime(issue, fallbackIso) {
