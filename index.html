@@ -865,7 +865,7 @@
       const occurred = new Date(issue.occurredAt);
       if (Number.isNaN(occurred.getTime())) return String(issue.occurredAt);
       const label = occurred.toLocaleString('ko-KR', { timeZone:'Asia/Seoul', hour:'2-digit', minute:'2-digit', hour12:false });
-      return `${label} 발생`;
+      return `${label} ${issue.type === 'technical_transition' ? '감지' : '발생'}`;
     }
 
     function weeklyCalendar(eventData) {
