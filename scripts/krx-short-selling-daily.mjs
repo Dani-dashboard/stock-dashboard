@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import { collectShortSources } from './short-source-resilience.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -11,8 +12,8 @@ const DATA_URL = 'https://data.krx.co.kr/comm/bldAttendant/getJsonData.cmd';
 const LOGIN_PAGE = 'https://data.krx.co.kr/contents/MDC/COMS/client/MDCCOMS001.cmd';
 const LOGIN_JSP = 'https://data.krx.co.kr/contents/MDC/COMS/client/view/login.jsp?site=mdc';
 const LOGIN_URL = 'https://data.krx.co.kr/contents/MDC/COMS/client/MDCCOMS001D1.cmd';
-const FREESIS_LOAN_URL = 'http://freesis.kofia.or.kr/meta/getMetaDataList.do';
-const FREESIS_REFERER = 'http://freesis.kofia.or.kr/stat/FreeSIS.do?parentDivId=MSIS10000000000000&serviceId=STATSCU0100000140';
+const FREESIS_LOAN_URL = 'https://freesis.kofia.or.kr/meta/getMetaDataList.do';
+const FREESIS_REFERER = 'https://freesis.kofia.or.kr/stat/FreeSIS.do?parentDivId=MSIS10000000000000&serviceId=STATSCU0100000140';
 const REFERER = 'https://data.krx.co.kr/contents/MDC/MDI/outerLoader/index.cmd';
 const USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 stock-dashboard-krx-short/0.1';
 
@@ -32,52 +33,39 @@ const startedAt = new Date().toISOString();
 const krxId = process.env.KRX_ID || '';
 const krxPw = process.env.KRX_PW || '';
 
-if (!krxId || !krxPw) {
-  const payload = {
-    id: 'krx_short_selling_daily',
-    status: 'blocked_missing_krx_login',
-    message: 'KRX data.krx.co.kr short-selling screens currently require a logged-in KRX Data session. Set KRX_ID and KRX_PW in .env to enable official daily short-selling refresh.',
-    startedAt,
-    generatedAt: new Date().toISOString(),
-    requestedRange: { strtDd, endDd },
-    expectedLag: 'KRX short-selling balance data is commonly available with about T+2 disclosure lag; trading data can also lag around non-business days.',
-    source: 'KRX Data Marketplace short-selling statistics',
-    sourcePaths: {
-      tradingByIssueTrend: 'dbms/MDC/STAT/srt/MDCSTAT30102',
-      balanceByIssueTrend: 'dbms/MDC/STAT/srt/MDCSTAT30502',
-      securitiesLendingTrend: 'KOFIA FreeSIS STATSCU0100000140BO'
-    },
-    items: WATCHLIST.map(stock => ({ ...stock, status: 'blocked_missing_krx_login' }))
-  };
-  if (writeOutput) await writeJson(OUTPUT_FILE, payload);
-  console.log(JSON.stringify(payload, null, 2));
-  process.exit(0);
-}
 
 try {
-  const session = await createKrxSession({ krxId, krxPw, timeoutMs });
+  let session, sessionError;
+  try { if (!krxId || !krxPw) throw new Error('KRX login configuration missing'); session = await createKrxSession({ krxId, krxPw, timeoutMs }); }
+  catch (error) { sessionError = error; }
+  const cacheFile = path.join(root, 'data/krx-short-selling-source-cache.json');
+  let cache = {}; try { cache = JSON.parse(await fs.readFile(cacheFile, 'utf8')); } catch {}
   const items = [];
   for (const stock of WATCHLIST) {
-    const tradingRows = await fetchKrxJson(session, {
-      bld: 'dbms/MDC/STAT/srt/MDCSTAT30102',
-      strtDd,
-      endDd,
-      isuCd: stock.isin
-    }, { timeoutMs });
-    const balanceRows = await fetchKrxJson(session, {
-      bld: 'dbms/MDC/STAT/srt/MDCSTAT30502',
-      strtDd,
-      endDd,
-      isuCd: stock.isin
-    }, { timeoutMs });
-    const loanRows = await fetchFreeSisLoanRows(stock, { strtDd, endDd, timeoutMs });
-    items.push(buildStockPayload(stock, tradingRows, balanceRows, loanRows));
+    const krxRows = bld => { if (sessionError) throw sessionError; return fetchKrxJson(session, { bld, strtDd, endDd, isuCd: stock.isin }, { timeoutMs }); };
+    const result = await collectShortSources({
+      trading: () => krxRows('dbms/MDC/STAT/srt/MDCSTAT30102'),
+      balance: () => krxRows('dbms/MDC/STAT/srt/MDCSTAT30502'),
+      loan: () => fetchFreeSisLoanRows(stock, { strtDd, endDd, timeoutMs })
+    }, cache[stock.ticker]);
+    cache[stock.ticker] = result.cache;
+    const item = buildStockPayload(stock, result.rows.trading, result.rows.balance, result.rows.loan);
+    item.sources = result.sources;
+    if (Object.values(result.sources).some(s => s.status !== 'ok')) {
+      item.status = item.latestTrading || item.latestBalance || item.latestLoan ? 'partial' : 'error';
+      item.message = Object.entries(result.sources).filter(([,s]) => s.status !== 'ok').map(([key,s]) => `${{trading:'공매도 거래',balance:'공매도 잔고',loan:'대차'}[key]}: ${s.status === 'stale' ? '마지막 정상 자료 보존' : '수집 불가'}${s.lastSuccessAt ? ' (최종 성공 '+s.lastSuccessAt+')' : ''}`).join(' · ') + ' · 자료 불완전으로 종합 압력 판단 보류';
+      // A partially refreshed composite must never look like a valid current signal.
+      item.pressure = { scores: {}, signal: { title: '자료 부분 누락 · 판단 보류', confidence: '—' }, note: item.message };
+      item.signal = item.pressure.signal;
+    }
+    items.push(item);
+    if (writeOutput) await writeJson(cacheFile, cache);
     await sleep(350);
   }
   const usable = items.some(item => item.latestTrading || item.latestBalance);
   const payload = {
     id: 'krx_short_selling_daily',
-    status: usable ? 'ok' : 'no_data',
+    status: usable ? (items.every(x => x.status === 'ok') ? 'ok' : 'partial') : 'error',
     startedAt,
     generatedAt: new Date().toISOString(),
     requestedRange: { strtDd, endDd },
@@ -806,7 +794,9 @@ function summarizeConsoleItem(item) {
 }
 async function writeJson(file, payload) {
   await fs.mkdir(path.dirname(file), { recursive: true });
-  await fs.writeFile(file, `${JSON.stringify(payload, null, 2)}\n`);
+  const temp = `${file}.${process.pid}.tmp`;
+  await fs.writeFile(temp, `${JSON.stringify(payload, null, 2)}\n`);
+  await fs.rename(temp, file);
 }
 function formatKstDateCompact(date) {
   return formatKstDateIso(date).replace(/-/g, '');
