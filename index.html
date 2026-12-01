@@ -435,7 +435,10 @@
 
 
     function hourlyInsightPanel(payload) {
-      if (!isKoreaMarketIntelligenceWindow()) return '';
+      const daily = payload?.engine?.type === 'daily-close-insight';
+      const dayKst = value => new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(value));
+      const currentDaily = daily && payload?.timestamp && dayKst(payload.timestamp) === dayKst(new Date());
+      if (!isKoreaMarketIntelligenceWindow() && !currentDaily) return '';
       const insight = payload?.insight;
       if (!insight || !Array.isArray(insight.summaryBullets)) return '';
       const engine = payload.engine || {};
@@ -445,7 +448,7 @@
       const watch = Array.isArray(insight.watchTriggers) ? insight.watchTriggers.slice(0, 3).join(' / ') : '';
       const invalidation = Array.isArray(insight.invalidation) ? insight.invalidation.slice(0, 3).join(' / ') : '';
       const quality = insight.dataQualityNote || '';
-      return `<section class="aiInsightPanel" id="hourly-ai-insight"><div class="aiInsightHead"><div><div class="miKicker">HOURLY INSIGHT · LOW FREQUENCY</div><h2 class="aiInsightTitle">시간별 시장 인사이트</h2><div class="todayLine">${escapeHtml(generated)} KST · CPU 상태를 해석한 요약</div></div><div class="aiInsightBadge">${escapeHtml(aiLabel)} · 신뢰 ${escapeHtml(insight.confidenceLabel || '—')}</div></div><div class="aiInsightStance">${escapeHtml(insight.title || '시장 요약')} · ${escapeHtml(insight.stance || '')}</div><ul class="aiInsightBullets">${bullets}</ul><div class="aiInsightGrid"><div class="aiInsightBox"><strong>Base case</strong>${escapeHtml(insight.baseCase || '—')}</div><div class="aiInsightBox"><strong>Watch / Invalidation</strong>${escapeHtml(watch || '—')}${invalidation ? `<br>무효화: ${escapeHtml(invalidation)}` : ''}</div></div>${quality ? `<div class="miNote">${escapeHtml(quality)} · AI는 숫자 계산을 하지 않고 요약만 담당합니다.</div>` : ''}</section>`;
+      return `<section class="aiInsightPanel" id="hourly-ai-insight"><div class="aiInsightHead"><div><div class="miKicker">${daily ? "DAILY CLOSE SUMMARY" : "HOURLY INSIGHT · LOW FREQUENCY"}</div><h2 class="aiInsightTitle">${daily ? "데일리 마감 요약" : "시간별 시장 인사이트"}</h2><div class="todayLine">${escapeHtml(generated)} KST · ${daily ? "정규장 마감 · 15:35까지 수집 자료" : "CPU 상태를 해석한 요약"}</div></div><div class="aiInsightBadge">${escapeHtml(aiLabel)} · 신뢰 ${escapeHtml(insight.confidenceLabel || '—')}</div></div><div class="aiInsightStance">${escapeHtml(insight.title || '시장 요약')} · ${escapeHtml(insight.stance || '')}</div><ul class="aiInsightBullets">${bullets}</ul><div class="aiInsightGrid"><div class="aiInsightBox"><strong>${daily ? "마감 해석" : "Base case"}</strong>${escapeHtml(insight.baseCase || '—')}</div><div class="aiInsightBox"><strong>${daily ? "다음 거래일 확인" : "Watch / Invalidation"}</strong>${escapeHtml(watch || '—')}${invalidation ? `<br>무효화: ${escapeHtml(invalidation)}` : ''}</div></div>${quality ? `<div class="miNote">${escapeHtml(quality)} · AI는 숫자 계산을 하지 않고 요약만 담당합니다.</div>` : ''}</section>`;
     }
 
     function marketIntelligencePanel(state) {
